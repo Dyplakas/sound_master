@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>SOUND MASTER</title>
+<style>
+html,body{margin:0;padding:0;background:#090d14;color:#edf5ff;font-family:Arial,Helvetica,sans-serif}
+body{padding:14px 12px 24px}
+.app{max-width:760px;margin:0 auto}
+.header{border:1px solid #1b3550;border-radius:14px;padding:16px;background:linear-gradient(135deg,#101c2b,#090d14)}
+.brand{font-size:25px;font-weight:bold;letter-spacing:2px;color:#52c8ff}
+.sub{font-size:11px;letter-spacing:2px;color:#8299ad;margin-top:5px}
+.status{font-size:12px;color:#9eb1c4;margin-top:12px}
+.panel{background:#101722;border:1px solid #1d3044;border-radius:14px;padding:14px;margin-top:13px}
+h2{font-size:14px;letter-spacing:1px;color:#9fdcff;margin:0 0 13px}
+.bands{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px}
+.band{width:30%;min-width:82px;text-align:center;background:#0b111a;border:1px solid #1c2b3b;border-radius:10px;padding:9px 3px 11px;box-sizing:border-box}
+.freq{font-size:12px;color:#b9d5e8;font-weight:bold}
+.db{font-size:12px;color:#55caff;margin:7px 0}
+input[type=range]{width:94%;margin:5px 0;accent-color:#26baff}
+input.vertical{width:125px;height:28px;transform:rotate(-90deg);margin:51px -48px 50px}
+button,select,.filelabel{background:#14263a;color:#eaf6ff;border:1px solid #285273;border-radius:9px;padding:10px 11px;font-size:13px}
+button:active,.filelabel:active{background:#1d4563}
+.presets{display:flex;flex-wrap:wrap;gap:7px}
+.presets button{flex:1;min-width:28%;padding:10px 4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row button{flex:1}
+#file{display:none}
+.filelabel{display:inline-block;text-align:center;cursor:pointer;flex:1}
+.track{font-size:13px;color:#c7d7e5;margin:10px 0;word-wrap:break-word}
+.note{font-size:11px;line-height:1.5;color:#8fa3b7}
+input[type=range]{accent-color:#26baff}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div class="brand">SOUND MASTER</div>
+    <div class="sub">6 BAND • AUDIO PLAYER</div>
+    <div class="status" id="status">Pronto para importar uma música.</div>
+  </div>
+
+  <div class="panel">
+    <h2>EQUALIZADOR • 6 BANDAS</h2>
+    <div class="bands" id="bands"></div>
+    <div class="row" style="margin-top:12px">
+      <button onclick="resetEQ()">ZERAR EQ</button>
+      <button onclick="toggleEQ()" id="eqbtn">EQ LIGADO</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>PREDEFINIÇÕES</h2>
+    <div class="presets">
+      <button onclick="preset('flat')">Flat</button>
+      <button onclick="preset('bass')">Bass</button>
+      <button onclick="preset('voice')">Voz</button>
+      <button onclick="preset('rock')">Rock</button>
+      <button onclick="preset('pop')">Pop</button>
+      <button onclick="preset('classic')">Clássica</button>
+      <button onclick="preset('electro')">Eletrônica</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>REPRODUTOR</h2>
+    <div class="row">
+      <label class="filelabel" for="file">ESCOLHER MÚSICA</label>
+      <input id="file" type="file" accept="audio/*">
+    </div>
+    <div class="track" id="track">Nenhuma música selecionada.</div>
+    <audio id="audio" controls="controls" preload="metadata" style="width:100%"></audio>
+    <p class="note">Escolha um arquivo de áudio que esteja acessível pelo seletor do iPad. O equalizador processa a música reproduzida neste player.</p>
+  </div>
+
+  <div class="panel">
+    <h2>IMPORTANTE</h2>
+    <div class="note">Esta é uma primeira versão de teste para Safari. O iOS 9 pode limitar o acesso a anexos guardados dentro de Notas ou de outros aplicativos. A reprodução com a tela bloqueada e o processamento do equalizador em segundo plano também precisam ser testados neste iPad.</div>
+  </div>
+</div>
+<script>
+(function(){
+var freqs=[60,150,400,1000,3000,12000];
+var labels=['60 Hz','150 Hz','400 Hz','1 kHz','3 kHz','12 kHz'];
+var vals=[0,0,0,0,0,0], filters=[], ctx=null, source=null, enabled=true;
+var audio=document.getElementById('audio');
+var bands=document.getElementById('bands');
+function makeBands(){
+  var i,box,top,range,db;
+  for(i=0;i<6;i++){
+    box=document.createElement('div');box.className='band';
+    top=document.createElement('div');top.className='freq';top.appendChild(document.createTextNode(labels[i]));
+    db=document.createElement('div');db.className='db';db.id='db'+i;db.appendChild(document.createTextNode('0 dB'));
+    range=document.createElement('input');range.type='range';range.className='vertical';range.min='-12';range.max='12';range.step='1';range.value='0';range.setAttribute('data-index',i);
+    range.addEventListener('input',function(){var n=parseInt(this.getAttribute('data-index'),10);setBand(n,parseInt(this.value,10));},false);
+    box.appendChild(top);box.appendChild(range);box.appendChild(db);bands.appendChild(box);
+  }
+}
+function setupAudio(){
+  if(ctx)return true;
+  var AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC){document.getElementById('status').innerHTML='Este Safari não oferece suporte ao processamento de áudio.';return false;}
+  try{
+    ctx=new AC();
+    source=ctx.createMediaElementSource(audio);
+    var i,f;
+    for(i=0;i<6;i++){
+      f=ctx.createBiquadFilter();
+      f.type=(i===0?'lowshelf':(i===5?'highshelf':'peaking'));
+      f.frequency.value=freqs[i];
+      f.Q.value=1;
+      f.gain.value=vals[i];
+      filters.push(f);
+      if(i===0)source.connect(f);else filters[i-1].connect(f);
+    }
+    filters[5].connect(ctx.destination);
+    return true;
+  }catch(e){document.getElementById('status').innerHTML='Não foi possível iniciar o equalizador neste navegador.';return false;}
+}
+window.setBand=function(i,v){
+  vals[i]=v;document.getElementById('db'+i).innerHTML=(v>0?'+':'')+v+' dB';
+  if(filters[i])filters[i].gain.value=enabled?v:0;
+};
+window.resetEQ=function(){var i,rs=document.getElementsByClassName('vertical');for(i=0;i<6;i++){rs[i].value=0;setBand(i,0);}};
+window.toggleEQ=function(){var i;enabled=!enabled;for(i=0;i<6;i++)if(filters[i])filters[i].gain.value=enabled?vals[i]:0;document.getElementById('eqbtn').innerHTML=enabled?'EQ LIGADO':'EQ DESLIGADO';};
+window.preset=function(name){
+ var p={flat:[0,0,0,0,0,0],bass:[8,6,2,0,1,2],voice:[-3,-2,1,5,4,1],rock:[5,3,-1,2,5,4],pop:[2,4,2,0,3,4],classic:[3,2,0,1,2,3],electro:[7,5,0,2,4,5]}[name];
+ var rs=document.getElementsByClassName('vertical'),i;
+ for(i=0;i<6;i++){rs[i].value=p[i];setBand(i,p[i]);}
+};
+document.getElementById('file').addEventListener('change',function(){
+ var file=this.files&&this.files[0];
+ if(!file)return;
+ audio.pause();
+ try{audio.src=URL.createObjectURL(file);audio.load();document.getElementById('track').innerHTML=file.name+' ('+Math.round(file.size/1024/1024*10)/10+' MB)';document.getElementById('status').innerHTML='Música carregada. Toque em reproduzir.';}catch(e){document.getElementById('status').innerHTML='Não foi possível abrir este arquivo.';}
+},false);
+audio.addEventListener('play',function(){if(setupAudio()&&ctx&&ctx.state==='suspended'&&ctx.resume)ctx.resume();},false);
+makeBands();
+})();
+</script>
+</body>
+</html>
